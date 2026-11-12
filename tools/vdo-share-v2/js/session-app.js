@@ -9,7 +9,10 @@
 
   const gcd = (a, b) => (b ? gcd(b, a % b) : a);
   const lcm = (a, b) => (a * b) / gcd(a, b);
-  const EMPTY_STATE = { me: {}, hostId: null, isHost: false, limit: 0, roster: [], shares: [], sharing: false, shareKind: null, live: false, pending: false };
+  const EMPTY_STATE = {
+    me: {}, hostId: null, isHost: false, limit: 0, roster: [], shares: [], sharing: false, shareKind: null, live: false, pending: false,
+    timer: { enabled: false, duration: 0, running: false, endsAt: 0, remaining: 0, overtimeLimit: 0 }, timerControl: "everyone", canControlTimer: false,
+  };
 
   const params = new URLSearchParams(window.location.search);
   const sessionId = params.get("s");
@@ -18,6 +21,35 @@
   const storageKey = cfg.SESSION_KEY_PREFIX + sessionId;
 
   let client = null; // SessionClient, kept out of Vue's reactivity
+
+  // Beep when the timer reaches zero. Browsers only allow audio after a user gesture, so the
+  // context is created/resumed on the first click anywhere on the page.
+  let audio = null;
+  function unlockAudio() {
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      if (audio.state === "suspended") audio.resume();
+    } catch (e) {
+      audio = null;
+    }
+  }
+  document.addEventListener("pointerdown", unlockAudio, { once: true });
+
+  function beep() {
+    if (!audio) return;
+    const start = audio.currentTime;
+    [0, 0.35, 0.7].forEach((offset) => {
+      const osc = audio.createOscillator();
+      const gain = audio.createGain();
+      osc.frequency.value = 880;
+      gain.gain.setValueAtTime(0.0001, start + offset);
+      gain.gain.exponentialRampToValueAtTime(0.3, start + offset + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + offset + 0.25);
+      osc.connect(gain).connect(audio.destination);
+      osc.start(start + offset);
+      osc.stop(start + offset + 0.3);
+    });
+  }
 
   // <video> bound to a MediaStream.
   const VideoView = {
@@ -72,6 +104,16 @@
         isFullscreen: false,
         joinSlow: false, // connecting for longer than JOIN_SLOW_MS
         signalingUp: true, // false while reconnecting to the signaling server
+        now: Date.now(), // ticks while the timer runs
+        timerForm: { min: 5, sec: 0 }, // countdown editor (mirrors the shared duration)
+        editingTimer: false, // focus is in the editor: don't overwrite what's being typed
+        timerMaxMinutes: Math.floor(cfg.TIMER_MAX_MS / 60000),
+        overtimeOptions: cfg.TIMER_OVERTIME_OPTIONS.map((s) => s * 1000),
+        customOvertime: false, // "Custom…" picked in the overtime selector
+        overtimeForm: { min: 5, sec: 0 }, // custom overtime limit editor
+        editingOvertime: false,
+        timerCollapsed: true, // local: controls hidden while the timer runs
+        confirmBox: null, // { text, action, run } for the in-page confirmation dialog
       };
     },
 
@@ -141,12 +183,81 @@
         return result;
       },
 
+      // Milliseconds left on the shared timer (negative in overtime, never past the overtime limit).
+      timerLeft() {
+        const timer = this.ui.timer;
+        const left = timer.running ? timer.endsAt - this.now : timer.remaining;
+        return timer.overtimeLimit ? Math.max(left, -timer.overtimeLimit) : left;
+      },
+
+      timerExpired() {
+        const timer = this.ui.timer;
+        return Boolean(timer.overtimeLimit) && this.timerLeft <= -timer.overtimeLimit;
+      },
+
+      // Selector value: a preset, or "custom" for typed values (or when "Custom…" was picked).
+      overtimeChoice() {
+        const ms = this.ui.timer.overtimeLimit;
+        return this.customOvertime || !this.overtimeOptions.includes(ms) ? "custom" : String(ms);
+      },
+
+      timerAtStart() {
+        const timer = this.ui.timer;
+        return !timer.running && timer.remaining === timer.duration;
+      },
+
       isFull() {
         return this.ui.shares.length >= this.ui.limit;
       },
 
       shareDisabled() {
         return !this.snap || this.snap.pending || (!this.snap.sharing && this.isFull);
+      },
+    },
+
+    watch: {
+      "ui.timer.running": {
+        immediate: true,
+        handler(running, wasRunning) {
+          if (running && !wasRunning) this.timerCollapsed = true; // collapse on start; expand when it stops
+          if (!running) this.timerCollapsed = false;
+          clearInterval(this.tickTimer);
+          if (running) this.tickTimer = setInterval(() => { this.now = Date.now(); }, 250);
+          this.now = Date.now();
+        },
+      },
+      "ui.timer.overtimeLimit": {
+        immediate: true,
+        handler(ms) {
+          if (this.editingOvertime) return;
+          this.syncOvertimeForm();
+          if (this.overtimeOptions.includes(ms)) this.customOvertime = false; // someone picked a preset
+        },
+      },
+      // Keep the editor in sync with the shared duration.
+      "ui.timer.duration": {
+        immediate: true,
+        handler() {
+          if (!this.editingTimer) this.syncTimerForm();
+        },
+      },
+      timerLeft(left, previous) {
+        if (!this.ui.timer.running) return;
+        if (previous > 0 && left <= 0) {
+          beep();
+          track("timer-finished");
+        }
+      },
+      // Beep again when the overtime limit stops the timer.
+      timerExpired(expired, was) {
+        if (expired && !was && this.ui.timer.enabled) {
+          beep();
+          track("timer-overtime-limit");
+        }
+      },
+      // Close a pending confirmation that no longer applies (e.g. someone else turned it off).
+      "ui.timer.enabled"(enabled) {
+        if (!enabled) this.confirmBox = null;
       },
     },
 
@@ -158,7 +269,9 @@
       document.addEventListener("fullscreenchange", onFullscreenChange);
       document.addEventListener("webkitfullscreenchange", onFullscreenChange);
       document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") this.focused = null;
+        if (e.key !== "Escape") return;
+        if (this.confirmBox) this.confirmBox = null;
+        else this.focused = null;
       });
     },
 
@@ -300,6 +413,102 @@
       },
 
       // Only the screens area goes fullscreen (the session bar stays out); Safari needs the webkit API.
+      // ---------- Shared timer ----------
+
+      controlTimer(action, value) {
+        if (!client) return;
+        unlockAudio();
+        client.controlTimer(action, value);
+        track("timer", { action });
+      },
+
+      // Turning the timer off while it runs needs confirmation (it stops for everyone).
+      toggleTimer() {
+        if (!this.ui.timer.enabled) {
+          this.controlTimer("enable");
+        } else if (this.ui.timer.running) {
+          this.ask("timer.confirmDisable", "timer.disable", () => this.controlTimer("disable"));
+        } else {
+          this.controlTimer("disable");
+        }
+      },
+
+      // Pausing or resetting asks first.
+      askTimer(action) {
+        const text = action === "pause" ? "timer.confirmPause" : "timer.confirmReset";
+        this.ask(text, action === "pause" ? "timer.pause" : "timer.reset", () => this.controlTimer(action));
+      },
+
+      chooseOvertime(value) {
+        if (value === "custom") {
+          this.customOvertime = true;
+          this.syncOvertimeForm();
+          this.$nextTick(() => this.$refs.overtimeMin && this.$refs.overtimeMin.focus());
+          return;
+        }
+        this.customOvertime = false;
+        this.controlTimer("overtime", Number(value));
+      },
+
+      syncOvertimeForm() {
+        const total = Math.round((this.ui.timer.overtimeLimit || 0) / 1000);
+        this.overtimeForm = { min: Math.floor(total / 60), sec: total % 60 };
+      },
+
+      // Custom overtime limit: sent once focus leaves its fields (or Enter), like the duration.
+      finishOvertimeEdit(event) {
+        if (event.currentTarget.contains(event.relatedTarget)) return;
+        this.editingOvertime = false;
+        const min = Math.min(Math.max(Math.floor(Number(this.overtimeForm.min) || 0), 0), this.timerMaxMinutes);
+        const sec = Math.min(Math.max(Math.floor(Number(this.overtimeForm.sec) || 0), 0), 59);
+        const ms = Math.min((min * 60 + sec) * 1000, cfg.TIMER_MAX_MS);
+        if (ms === this.ui.timer.overtimeLimit) this.syncOvertimeForm();
+        else this.controlTimer("overtime", ms);
+      },
+
+      syncTimerForm() {
+        const total = Math.round((this.ui.timer.duration || cfg.TIMER_DEFAULT_MS) / 1000);
+        this.timerForm = { min: Math.floor(total / 60), sec: total % 60 };
+      },
+
+      // Minutes and seconds are sent together once focus leaves the editor (or Enter is pressed).
+      finishTimerEdit(event) {
+        if (event.currentTarget.contains(event.relatedTarget)) return; // moving between the two fields
+        this.editingTimer = false;
+        const before = this.ui.timer.duration;
+        this.setTimer();
+        if (this.ui.timer.duration === before) this.syncTimerForm(); // normalizes invalid input
+      },
+
+      setTimer() {
+        const min = Math.min(Math.max(Math.floor(Number(this.timerForm.min) || 0), 0), this.timerMaxMinutes);
+        const sec = Math.min(Math.max(Math.floor(Number(this.timerForm.sec) || 0), 0), 59);
+        const ms = Math.max((min * 60 + sec) * 1000, 1000);
+        this.controlTimer("set", ms);
+      },
+
+      formatTime(ms) {
+        const negative = ms < 0;
+        // Round up while counting down, so "00:01" shows until the very end.
+        const total = negative ? Math.floor(-ms / 1000) : Math.ceil(ms / 1000);
+        const h = Math.floor(total / 3600);
+        const m = Math.floor((total % 3600) / 60);
+        const s = total % 60;
+        const pad = (n) => String(n).padStart(2, "0");
+        return `${negative && total ? "-" : ""}${h ? `${h}:${pad(m)}` : pad(m)}:${pad(s)}`;
+      },
+
+      ask(text, action, run) {
+        this.confirmBox = { text, action, run };
+        this.$nextTick(() => this.$refs.confirmCancel && this.$refs.confirmCancel.focus());
+      },
+
+      runConfirm() {
+        const box = this.confirmBox;
+        this.confirmBox = null;
+        if (box) box.run();
+      },
+
       toggleFullscreen() {
         if (document.fullscreenElement || document.webkitFullscreenElement) {
           (document.exitFullscreen || document.webkitExitFullscreen).call(document);

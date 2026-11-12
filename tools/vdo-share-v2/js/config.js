@@ -19,6 +19,13 @@ VDOShare2.config = {
   JOIN_SLOW_MS: 15000, // after this, the connecting screen says it is taking longer than usual
   CREATOR_WAIT_MS: 4000, // a returning creator waits this long for an existing host
   REQUEST_TIMEOUT_MS: 5000, // share request without answer is retried once
+
+  TIMER_DEFAULT_MS: 30 * 60 * 1000, // countdown preset when the timer is first enabled
+  TIMER_DEFAULT_OVERTIME_MS: 5 * 60 * 1000, // overtime limit preset (0 = no limit)
+  TIMER_MAX_MS: 10 * 60 * 60 * 1000,
+  // Overtime limit presets in seconds (0 = no limit); any other value can be typed as "Custom".
+  // The timer stops when overtime reaches the limit.
+  TIMER_OVERTIME_OPTIONS: [0, 10, 30, 60, 120, 300, 600, 900, 1800],
 };
 
 (function (ns) {

@@ -52,6 +52,7 @@
       return {
         nickname: ns.storage.get(localStorage, cfg.NICKNAME_KEY) || "",
         limit: cfg.LIMIT_DEFAULT,
+        timerControl: "everyone", // who controls the shared timer: "everyone" | "host"
         password: "",
         error: null, // i18n key
         nicknameMax: cfg.NICKNAME_MAX,
@@ -96,10 +97,11 @@
           creator: true,
           fresh: true,
           limit: this.limit,
+          timerControl: this.timerControl,
           password: this.password,
           nickname,
         });
-        track("session-created", { limit: this.limit, password: Boolean(this.password) });
+        track("session-created", { limit: this.limit, password: Boolean(this.password), timerControl: this.timerControl });
         window.location.href = `session.html?s=${sessionId}${this.password ? "&pw=1" : ""}`;
       },
 

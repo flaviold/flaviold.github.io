@@ -19,6 +19,54 @@
   // slept or whose network dropped for longer stayed invisible in the room, so every later guest got
   // "session not found". Keep retrying (the SDK caps the delay at 30 s and restores room + announce).
   const SDK_OPTIONS = { maxReconnectAttempts: Infinity };
+
+  // ---------- Shared countdown timer ----------
+  // Kept in local-clock terms: { enabled, duration, running, endsAt (local ms, while running),
+  // remaining (ms, while stopped), overtimeLimit (ms past zero before it stops; 0 = no limit) }.
+  // On the wire only the remaining time travels, and each receiver
+  // turns it back into a local end time, so participants' clocks never need to agree.
+  const TIMER_ACTIONS = ["enable", "disable", "set", "overtime", "start", "pause", "reset"];
+  // Overtime limit: whole seconds from 0 (no limit) up to TIMER_MAX_MS.
+  const isOvertimeLimit = (ms) => Number.isInteger(ms) && ms >= 0 && ms <= cfg.TIMER_MAX_MS && ms % 1000 === 0;
+
+  function defaultTimer() {
+    return {
+      enabled: false,
+      duration: cfg.TIMER_DEFAULT_MS,
+      running: false,
+      endsAt: 0,
+      remaining: cfg.TIMER_DEFAULT_MS,
+      overtimeLimit: cfg.TIMER_DEFAULT_OVERTIME_MS,
+    };
+  }
+
+  function timerToWire(t) {
+    return {
+      enabled: t.enabled,
+      duration: t.duration,
+      running: t.running,
+      remaining: t.running ? t.endsAt - Date.now() : t.remaining,
+      overtimeLimit: t.overtimeLimit,
+    };
+  }
+
+  function timerFromWire(w) {
+    const t = defaultTimer();
+    if (!w || typeof w !== "object") return t;
+    const duration = Number(w.duration);
+    const remaining = Number(w.remaining);
+    if (Number.isFinite(duration) && duration >= 1000 && duration <= cfg.TIMER_MAX_MS) t.duration = duration;
+    if (isOvertimeLimit(Number(w.overtimeLimit))) t.overtimeLimit = Number(w.overtimeLimit);
+    t.enabled = Boolean(w.enabled);
+    t.running = t.enabled && Boolean(w.running) && Number.isFinite(remaining);
+    t.remaining = Number.isFinite(remaining) ? remaining : t.duration;
+    if (t.running) t.endsAt = Date.now() + t.remaining;
+    return t;
+  }
+
+  function timerRemaining(t) {
+    return t.running ? t.endsAt - Date.now() : t.remaining;
+  }
   // Without constraints browsers capture 640x480 and crop wider webcams to 4:3. Ask for HD and
   // forbid cropping, so the camera's native mode closest to it is used with its own aspect ratio.
   const CAMERA_VIDEO = { width: { ideal: 1280 }, height: { ideal: 720 }, resizeMode: "none" };
@@ -32,6 +80,7 @@
       this.creator = Boolean(options.creator);
       this.fresh = Boolean(options.fresh); // creator arriving straight from the create page
       this.initialLimit = options.limit || cfg.LIMIT_DEFAULT;
+      this.initialTimerControl = options.timerControl === "host" ? "host" : "everyone";
 
       this.state = null; // { hostId, limit, roster: [{ peerId, nickname }], shares: [peerId] }
       this.lastSeen = new Map(); // peerId -> timestamp of the last message
@@ -67,8 +116,11 @@
     }
 
     snapshot() {
-      const s = this.state || { hostId: null, limit: this.initialLimit, roster: [], shares: [] };
+      const s = this.state || { hostId: null, limit: this.initialLimit, roster: [], shares: [], timerControl: this.initialTimerControl, timer: defaultTimer() };
       return {
+        timer: { ...s.timer },
+        timerControl: s.timerControl,
+        canControlTimer: this.canControlTimer,
         me: { ...this.me },
         hostId: s.hostId,
         isHost: this.isHost,
@@ -136,6 +188,7 @@
 
     close() {
       this.closed = true;
+      clearTimeout(this.overtimeTimer);
       this.timers.forEach((t) => (t.interval ? clearInterval(t.id) : clearTimeout(t.id)));
       this.timers = [];
       if (this.pending) clearTimeout(this.pending.timer);
@@ -214,6 +267,11 @@
         case "nickname":
           if (this.isHost) this.admit(msg.from, msg.nickname);
           break;
+        case "timer":
+          if (this.isHost && this.state.timerControl === "everyone" && TIMER_ACTIONS.includes(msg.action)) {
+            this.applyTimer(msg.action, msg.value);
+          }
+          break;
         default:
           break; // "ping" and unknown types only refresh lastSeen
       }
@@ -239,8 +297,8 @@
     }
 
     broadcastState() {
-      const { hostId, limit, roster, shares } = this.state;
-      this.send("state", { hostId, limit, roster, shares });
+      const { hostId, limit, roster, shares, timerControl, timer } = this.state;
+      this.send("state", { hostId, limit, roster, shares, timerControl, timer: timerToWire(timer) });
       this.emit("change");
     }
 
@@ -261,7 +319,8 @@
         .map((p) => ({ peerId: p.peerId, nickname: ns.cleanNickname(p.nickname) || "Guest" }));
       const limit = Math.min(Math.max(Number(msg.limit) || cfg.LIMIT_DEFAULT, cfg.LIMIT_MIN), cfg.LIMIT_MAX);
       const shares = msg.shares.filter((id) => roster.some((p) => p.peerId === id));
-      this.state = { hostId: msg.hostId, limit, roster, shares };
+      const timerControl = msg.timerControl === "host" ? "host" : "everyone";
+      this.state = { hostId: msg.hostId, limit, roster, shares, timerControl, timer: timerFromWire(msg.timer) };
 
       // Screens that are no longer part of the session.
       for (const peerId of [...this.streams.keys()]) if (!shares.includes(peerId)) this.dropStream(peerId);
@@ -288,6 +347,8 @@
         this.state = {
           hostId: this.me.peerId,
           limit: this.initialLimit,
+          timerControl: this.initialTimerControl,
+          timer: defaultTimer(),
           roster: [{ ...this.me }],
           shares: this.localStream && this.media ? [this.me.peerId] : [],
         };
@@ -299,6 +360,7 @@
         ];
       }
       this.markJoined();
+      this.scheduleOvertimeStop(); // a running timer's auto-stop moves to the new host
       this.broadcastState();
       this.emit("host-changed");
       if (this.pending) this.requestShare();
@@ -458,6 +520,79 @@
       this.state.shares = this.state.shares.filter((id) => id !== peerId);
       if (this.isHost) this.broadcastState();
       else this.emit("change");
+    }
+
+    // ---------- Timer ----------
+
+    get canControlTimer() {
+      return Boolean(this.state) && (this.state.timerControl === "everyone" || this.isHost);
+    }
+
+    // action: enable | disable | set (value: ms) | start | pause | reset. Every change goes through the
+    // host, which applies it and broadcasts the new state, so simultaneous clicks can't diverge.
+    controlTimer(action, value) {
+      if (!this.canControlTimer || !TIMER_ACTIONS.includes(action)) return;
+      if (this.isHost) this.applyTimer(action, value);
+      else this.send("timer", { action, value });
+    }
+
+    applyTimer(action, value) {
+      const t = this.state.timer;
+      switch (action) {
+        case "enable":
+          t.enabled = true;
+          break;
+        case "disable":
+          Object.assign(t, { enabled: false, running: false, remaining: t.duration });
+          break;
+        case "set": {
+          const ms = Math.round(Number(value) / 1000) * 1000;
+          if (t.running || !Number.isFinite(ms) || ms < 1000 || ms > cfg.TIMER_MAX_MS) return;
+          Object.assign(t, { duration: ms, remaining: ms });
+          break;
+        }
+        case "overtime": {
+          const ms = Number(value);
+          if (t.running || !isOvertimeLimit(ms)) return;
+          t.overtimeLimit = ms;
+          break;
+        }
+        case "expire": // internal: overtime limit reached
+          if (!t.running) return;
+          Object.assign(t, { running: false, remaining: -t.overtimeLimit });
+          break;
+        case "start":
+          if (!t.enabled || t.running || (t.overtimeLimit && t.remaining <= -t.overtimeLimit)) return;
+          Object.assign(t, { running: true, endsAt: Date.now() + t.remaining });
+          break;
+        case "pause":
+          if (!t.running) return;
+          Object.assign(t, { running: false, remaining: t.endsAt - Date.now() });
+          break;
+        case "reset":
+          Object.assign(t, { running: false, remaining: t.duration });
+          break;
+        default:
+          return;
+      }
+      this.scheduleOvertimeStop();
+      this.broadcastState();
+    }
+
+    // Host: stop the timer for everyone once overtime reaches the limit. (Every client also clamps
+    // its display at the limit, so this only has to make the state final, not be frame-accurate.)
+    scheduleOvertimeStop() {
+      clearTimeout(this.overtimeTimer);
+      const t = this.state && this.state.timer;
+      if (!this.isHost || !t || !t.running || !t.overtimeLimit) return;
+      const delay = Math.max(0, t.endsAt + t.overtimeLimit - Date.now());
+      this.overtimeTimer = setTimeout(() => {
+        if (this.isHost && !this.closed) this.applyTimer("expire");
+      }, delay);
+    }
+
+    timerRemaining() {
+      return this.state ? timerRemaining(this.state.timer) : cfg.TIMER_DEFAULT_MS;
     }
 
     // Host only: end someone else's share.

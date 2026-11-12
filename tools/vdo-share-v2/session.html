@@ -70,6 +70,8 @@
             <button type="button" class="primary" :disabled="shareDisabled"
                     :title="isFull ? $t('session.full', { limit: ui.limit }) : ''" @click="share('camera')">{{ $t('session.shareCamera') }}</button>
           </span>
+          <button v-if="ui.canControlTimer" type="button" class="timer-toggle" :class="{ active: ui.timer.enabled }"
+                  :aria-pressed="ui.timer.enabled" @click="toggleTimer">⏱ {{ $t('timer.label') }}</button>
           <button type="button" @click="toggleFullscreen">{{ $t('session.fullscreen') }}</button>
           <lang-switch></lang-switch>
           <button type="button" class="danger" @click="leave">{{ $t('session.leave') }}</button>
@@ -91,8 +93,62 @@
         <button type="button" class="link" :aria-label="$t('notice.close')" @click="notice = null">×</button>
       </div>
 
-      <main ref="gridArea" class="grid-area">
+      <main ref="gridArea" class="grid-area" :class="{ 'has-timer': ui.timer.enabled }">
         <button v-if="isFullscreen" type="button" class="exit-fullscreen" @click="toggleFullscreen">{{ $t('session.exitFullscreen') }}</button>
+
+        <!-- Shared countdown: inside the screens area so it stays visible in fullscreen. -->
+        <div v-if="ui.timer.enabled" class="timer" :class="{ running: ui.timer.running, overtime: timerLeft <= 0, expired: timerExpired }" role="timer" :aria-label="$t('timer.label')">
+          <span class="timer-value">{{ formatTime(timerLeft) }}</span>
+          <span v-if="timerExpired" class="timer-note">{{ $t('timer.timesUp') }}</span>
+          <span v-else-if="ui.timer.overtimeLimit && !timerAtStart" class="timer-note">{{ $t('timer.maxOvertime', { time: formatTime(-ui.timer.overtimeLimit) }) }}</span>
+          <!-- While running, each person can collapse the controls (starts collapsed). -->
+          <button v-if="ui.canControlTimer && ui.timer.running && !timerExpired" type="button" class="timer-collapse"
+                  :aria-expanded="!timerCollapsed" :aria-label="$t(timerCollapsed ? 'timer.expand' : 'timer.collapse')"
+                  :title="$t(timerCollapsed ? 'timer.expand' : 'timer.collapse')" @click="timerCollapsed = !timerCollapsed">{{ timerCollapsed ? '›' : '‹' }}</button>
+          <div v-if="ui.canControlTimer && !(timerCollapsed && ui.timer.running && !timerExpired)" class="timer-controls">
+            <!-- Expired first: the display stops at the limit even before the host marks it stopped. -->
+            <template v-if="timerExpired">
+              <button type="button" @click="askTimer('reset')">{{ $t('timer.reset') }}</button>
+            </template>
+            <template v-else-if="ui.timer.running">
+              <button type="button" @click="askTimer('pause')">{{ $t('timer.pause') }}</button>
+              <button type="button" @click="askTimer('reset')">{{ $t('timer.reset') }}</button>
+            </template>
+            <template v-else-if="timerAtStart">
+              <span class="timer-set" @focusin="editingTimer = true" @focusout="finishTimerEdit">
+                <input v-model.number="timerForm.min" type="number" min="0" :max="timerMaxMinutes" :aria-label="$t('timer.minutes')" @keyup.enter="$event.target.blur()">
+                <span aria-hidden="true">:</span>
+                <input v-model.number="timerForm.sec" type="number" min="0" max="59" :aria-label="$t('timer.seconds')" @keyup.enter="$event.target.blur()">
+              </span>
+              <select class="timer-overtime" :value="overtimeChoice" :aria-label="$t('timer.overtimeLimit')" :title="$t('timer.overtimeLimit')"
+                      @change="chooseOvertime($event.target.value)">
+                <option v-for="ms in overtimeOptions" :key="ms" :value="String(ms)">{{ ms ? $t('timer.maxOvertime', { time: formatTime(-ms) }) : $t('timer.noOvertimeLimit') }}</option>
+                <option value="custom">{{ $t('timer.customOvertime') }}</option>
+              </select>
+              <span v-if="overtimeChoice === 'custom'" class="timer-set" @focusin="editingOvertime = true" @focusout="finishOvertimeEdit">
+                <input ref="overtimeMin" v-model.number="overtimeForm.min" type="number" min="0" :max="timerMaxMinutes" :aria-label="$t('timer.overtimeMinutes')" @keyup.enter="$event.target.blur()">
+                <span aria-hidden="true">:</span>
+                <input v-model.number="overtimeForm.sec" type="number" min="0" max="59" :aria-label="$t('timer.overtimeSeconds')" @keyup.enter="$event.target.blur()">
+              </span>
+              <button type="button" class="primary" @click="controlTimer('start')">{{ $t('timer.start') }}</button>
+            </template>
+            <template v-else>
+              <button type="button" class="primary" @click="controlTimer('start')">{{ $t('timer.resume') }}</button>
+              <button type="button" @click="askTimer('reset')">{{ $t('timer.reset') }}</button>
+            </template>
+          </div>
+        </div>
+
+        <!-- Confirmation dialog (in-page, so it also works in fullscreen). -->
+        <div v-if="confirmBox" class="confirm-overlay" @click.self="confirmBox = null">
+          <div class="confirm-box" role="alertdialog" aria-modal="true" aria-labelledby="confirm-text">
+            <p id="confirm-text">{{ $t(confirmBox.text) }}</p>
+            <div class="row">
+              <button ref="confirmCancel" type="button" @click="confirmBox = null">{{ $t('confirm.cancel') }}</button>
+              <button type="button" class="danger" @click="runConfirm">{{ $t(confirmBox.action) }}</button>
+            </div>
+          </div>
+        </div>
         <div v-if="!tiles.length" class="empty">
           <h2>{{ $t('session.empty') }}</h2>
           <p class="muted">{{ $t('session.emptyHint') }}</p>

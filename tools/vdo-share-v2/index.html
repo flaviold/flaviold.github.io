@@ -40,6 +40,13 @@
         <p v-if="limit > limitWarn" class="warn small">{{ $t('create.limitWarn', { n: limitWarn }) }}</p>
       </div>
 
+      <fieldset class="field choice">
+        <legend>{{ $t('create.timerControl') }}</legend>
+        <label><input v-model="timerControl" type="radio" name="timerControl" value="everyone"> {{ $t('create.timerEveryone') }}</label>
+        <label><input v-model="timerControl" type="radio" name="timerControl" value="host"> {{ $t('create.timerHost') }}</label>
+        <p class="muted small">{{ $t('create.timerHint') }}</p>
+      </fieldset>
+
       <div class="field" data-tour="password">
         <label for="password">{{ $t('create.password') }}</label>
         <input id="password" v-model="password" data-demo="password" type="password" autocomplete="new-password"
