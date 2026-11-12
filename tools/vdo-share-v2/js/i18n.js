@@ -33,6 +33,7 @@
       "join.submit": "Join",
       "join.connecting": "Connecting to the session…",
       "join.connectingHint": "Looking for the other participants. This can take a few seconds.",
+      "join.connectingSlow": "This is taking longer than usual. Still trying — the host may be reconnecting.",
 
       "error.title": "Cannot join the session",
       "error.invalid": "This session link is invalid.",
@@ -86,6 +87,7 @@
       "notice.noMic": "Sharing your camera without audio: no microphone available.",
       "notice.cameraDenied": "Could not access your camera. Check the browser permission.",
       "notice.close": "Dismiss",
+      "notice.reconnecting": "Connection to the server lost. Reconnecting… Screens already connected keep working, but new people can't join until it's back.",
 
       "tour.step": "Step {n} of {total}",
       "tour.skip": "Skip",
@@ -130,6 +132,7 @@
       "join.submit": "Entrar",
       "join.connecting": "Conectando à sessão…",
       "join.connectingHint": "Procurando os outros participantes. Isso pode levar alguns segundos.",
+      "join.connectingSlow": "Está demorando mais que o normal. Ainda tentando — o host pode estar reconectando.",
 
       "error.title": "Não foi possível entrar na sessão",
       "error.invalid": "O link desta sessão é inválido.",
@@ -183,6 +186,7 @@
       "notice.noMic": "Compartilhando a câmera sem áudio: nenhum microfone disponível.",
       "notice.cameraDenied": "Não foi possível acessar sua câmera. Verifique a permissão do navegador.",
       "notice.close": "Fechar",
+      "notice.reconnecting": "Conexão com o servidor perdida. Reconectando… As telas já conectadas continuam funcionando, mas novas pessoas não conseguem entrar até voltar.",
 
       "tour.step": "Passo {n} de {total}",
       "tour.skip": "Pular",

@@ -366,3 +366,5 @@ button.chip { cursor: pointer; }
   transition: opacity 0.2s;
 }
 .exit-fullscreen:hover, .exit-fullscreen:focus-visible { opacity: 1; }
+
+.notice.warn-notice { border-color: #b45309; }

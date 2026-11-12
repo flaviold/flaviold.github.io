@@ -70,6 +70,8 @@
         notice: null, // i18n key
         wasGuest: false,
         isFullscreen: false,
+        joinSlow: false, // connecting for longer than JOIN_SLOW_MS
+        signalingUp: true, // false while reconnecting to the signaling server
       };
     },
 
@@ -193,6 +195,13 @@
           if (this.snap.hostId && !this.snap.isHost) this.wasGuest = true;
         });
         client.on("streams", () => this.streamsVersion++);
+        client.on("signaling", (up) => {
+          this.signalingUp = up;
+          track(up ? "signaling-restored" : "signaling-lost");
+        });
+        this.joinSlow = false;
+        clearTimeout(this.joinSlowTimer);
+        this.joinSlowTimer = setTimeout(() => { if (this.phase === "connecting") this.joinSlow = true; }, cfg.JOIN_SLOW_MS);
         client.on("joined", () => {
           this.phase = "session";
           this.snap = client.snapshot();

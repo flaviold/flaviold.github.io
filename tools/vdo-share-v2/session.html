@@ -38,7 +38,7 @@
       <div v-else-if="phase === 'connecting'" class="card center" role="status">
         <div class="spinner" aria-hidden="true"></div>
         <h2>{{ $t('join.connecting') }}</h2>
-        <p class="muted">{{ $t('join.connectingHint') }}</p>
+        <p class="muted">{{ $t(joinSlow ? 'join.connectingSlow' : 'join.connectingHint') }}</p>
       </div>
 
       <div v-else class="card">
@@ -85,6 +85,7 @@
         </ul>
       </header>
 
+      <div v-if="!signalingUp" class="notice warn-notice" role="status">{{ $t('notice.reconnecting') }}</div>
       <div v-if="notice" class="notice" role="status">
         <span>{{ $t(notice) }}</span>
         <button type="button" class="link" :aria-label="$t('notice.close')" @click="notice = null">×</button>

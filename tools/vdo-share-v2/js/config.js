@@ -14,7 +14,9 @@ VDOShare2.config = {
 
   HEARTBEAT_MS: 4000, // ping interval on the data channel
   PEER_TIMEOUT_MS: 15000, // a participant silent for this long is dropped
-  JOIN_TIMEOUT_MS: 15000, // no session state by then: wrong password or nobody there
+  JOIN_TIMEOUT_MS: 45000, // no session state by then: wrong password or nobody there (covers a host
+  // that is reconnecting to the signaling server, whose retry delay goes up to 30 s)
+  JOIN_SLOW_MS: 15000, // after this, the connecting screen says it is taking longer than usual
   CREATOR_WAIT_MS: 4000, // a returning creator waits this long for an existing host
   REQUEST_TIMEOUT_MS: 5000, // share request without answer is retried once
 };

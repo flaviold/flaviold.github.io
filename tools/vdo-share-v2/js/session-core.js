@@ -15,6 +15,10 @@
 (function (ns) {
   const cfg = ns.config;
   const PREFIX = "vs2:";
+  // The SDK gives up on the signaling server after 5 reconnect attempts (~31 s). A host whose laptop
+  // slept or whose network dropped for longer stayed invisible in the room, so every later guest got
+  // "session not found". Keep retrying (the SDK caps the delay at 30 s and restores room + announce).
+  const SDK_OPTIONS = { maxReconnectAttempts: Infinity };
   // Without constraints browsers capture 640x480 and crop wider webcams to 4:3. Ask for HD and
   // forbid cropping, so the camera's native mode closest to it is used with its own aspect ratio.
   const CAMERA_VIDEO = { width: { ideal: 1280 }, height: { ideal: 720 }, resizeMode: "none" };
@@ -44,7 +48,8 @@
       this.onPageHide = () => this.send("bye");
     }
 
-    // Events: change, streams, joined, error(reason), denied(reason), share-ended(reason), host-changed
+    // Events: change, streams, joined, error(reason), denied(reason), share-ended(reason), host-changed,
+    // signaling(up): connection to the signaling server lost/restored (needed for new people to join)
     on(event, handler) {
       (this.handlers[event] = this.handlers[event] || []).push(handler);
     }
@@ -80,8 +85,16 @@
     // ---------- Lifecycle ----------
 
     async start() {
-      const ctl = new VDONinjaSDK({ password: this.password });
+      const ctl = new VDONinjaSDK({ password: this.password, ...SDK_OPTIONS });
       this.ctl = ctl;
+      this.signalingUp = true;
+      const setSignaling = (up) => {
+        if (this.closed || this.signalingUp === up) return;
+        this.signalingUp = up;
+        this.emit("signaling", up);
+      };
+      ctl.addEventListener("disconnected", (e) => { if (!(e.detail && e.detail.intentional)) setSignaling(false); });
+      ctl.addEventListener("reconnected", () => setSignaling(true));
       ctl.addEventListener("dataReceived", (e) => this.onData(e.detail && e.detail.data));
       ctl.addEventListener("track", (e) => this.onTrack(e.detail));
       ctl.addEventListener("videoaddedtoroom", (e) => this.maybeView(e.detail && e.detail.streamID));
@@ -390,7 +403,7 @@
         return;
       }
       if (this.media) return;
-      const media = new VDONinjaSDK({ password: this.password });
+      const media = new VDONinjaSDK({ password: this.password, ...SDK_OPTIONS });
       this.media = media;
       this.emit("change");
       try {
