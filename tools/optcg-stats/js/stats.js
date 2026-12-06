@@ -104,12 +104,29 @@
     );
   }
 
+  // Sorts Head-to-Head Records by "name", "matches" or "winRate". dir ("asc" | "desc") applies to that
+  // column only; ties always fall back the same way: more matches first (higher win rate first when
+  // sorting by matches), then name A→Z. Opponents without a name always go last when sorting by name.
+  function sortHeadToHead(records, key, dir) {
+    const sign = dir === "asc" ? 1 : -1;
+    const matches = (r) => r.wins + r.losses;
+    const winRate = (r) => (matches(r) ? r.wins / matches(r) : 0);
+    const byName = (a, b) => String(a.name ?? "").localeCompare(String(b.name ?? ""), undefined, { sensitivity: "base" });
+    const primary = {
+      name: (a, b) => (!a.name !== !b.name ? (a.name ? -1 : 1) : sign * byName(a, b)),
+      matches: (a, b) => sign * (matches(a) - matches(b)),
+      winRate: (a, b) => sign * (winRate(a) - winRate(b)),
+    }[key];
+    const ties = key === "matches" ? [(a, b) => winRate(b) - winRate(a), byName] : [(a, b) => matches(b) - matches(a), byName];
+    return [...records].sort((a, b) => primary(a, b) || ties[0](a, b) || ties[1](a, b));
+  }
+
   // Newest first; undated events last.
   function sortEvents(events) {
     return [...events].sort((a, b) => (b.date ?? -Infinity) - (a.date ?? -Infinity));
   }
 
-  const stats = { readEvent, hasResult, summarize, headToHead, sortEvents, parseDate };
+  const stats = { readEvent, hasResult, summarize, headToHead, sortHeadToHead, sortEvents, parseDate };
   if (typeof module !== "undefined" && module.exports) module.exports = stats;
   else root.OPTCGStats.stats = stats;
 })(typeof window !== "undefined" ? window : globalThis);

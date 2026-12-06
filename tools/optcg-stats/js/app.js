@@ -63,6 +63,7 @@
         status: null, // { key, params, kind: "info" | "error" | "warn" }
         storageWarning: false,
         showAllH2h: false,
+        h2hSort: { key: "matches", dir: "desc" }, // not remembered: back to the default on every visit
         tcgPlusUrl: cfg.TCG_PLUS_URL,
       };
     },
@@ -83,8 +84,12 @@
       h2h() {
         return stats.headToHead(this.results);
       },
+      h2hSorted() {
+        return stats.sortHeadToHead(this.h2h, this.h2hSort.key, this.h2hSort.dir);
+      },
+      // Sorted first, then cut: sorting by win rate ascending shows the opponents you lose to most.
       h2hShown() {
-        return this.showAllH2h ? this.h2h : this.h2h.slice(0, H2H_PREVIEW);
+        return this.showAllH2h ? this.h2hSorted : this.h2hSorted.slice(0, H2H_PREVIEW);
       },
       hasData() {
         return this.events.length > 0;
@@ -174,6 +179,17 @@
         const saved = readStored(cfg.PANELS_KEY) || {};
         saved[key] = open;
         writeStored(cfg.PANELS_KEY, saved);
+      },
+
+      // First click: numbers high to low, names A→Z. Clicking the active column again flips it.
+      sortH2h(key) {
+        if (this.h2hSort.key === key) this.h2hSort.dir = this.h2hSort.dir === "asc" ? "desc" : "asc";
+        else this.h2hSort = { key, dir: key === "name" ? "asc" : "desc" };
+      },
+
+      ariaSort(key) {
+        if (this.h2hSort.key !== key) return "none";
+        return this.h2hSort.dir === "asc" ? "ascending" : "descending";
       },
 
       stop() {

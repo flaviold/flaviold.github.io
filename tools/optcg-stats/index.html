@@ -151,16 +151,30 @@
           <table>
             <thead>
               <tr>
-                <th>{{ $t('h2h.opponent') }}</th>
+                <th :aria-sort="ariaSort('name')">
+                  <button type="button" class="sort" :class="{ active: h2hSort.key === 'name' }" @click="sortH2h('name')">
+                    {{ $t('h2h.opponent') }}<span class="arrow" aria-hidden="true">{{ h2hSort.key === 'name' ? (h2hSort.dir === 'asc' ? '▲' : '▼') : '' }}</span>
+                  </button>
+                </th>
                 <th>{{ $t('h2h.memberNumber') }}</th>
+                <th class="num" :aria-sort="ariaSort('matches')">
+                  <button type="button" class="sort" :class="{ active: h2hSort.key === 'matches' }" @click="sortH2h('matches')">
+                    {{ $t('h2h.matches') }}<span class="arrow" aria-hidden="true">{{ h2hSort.key === 'matches' ? (h2hSort.dir === 'asc' ? '▲' : '▼') : '' }}</span>
+                  </button>
+                </th>
                 <th class="num">{{ $t('h2h.record') }}</th>
-                <th class="num">{{ $t('h2h.winRate') }}</th>
+                <th class="num" :aria-sort="ariaSort('winRate')">
+                  <button type="button" class="sort" :class="{ active: h2hSort.key === 'winRate' }" @click="sortH2h('winRate')">
+                    {{ $t('h2h.winRate') }}<span class="arrow" aria-hidden="true">{{ h2hSort.key === 'winRate' ? (h2hSort.dir === 'asc' ? '▲' : '▼') : '' }}</span>
+                  </button>
+                </th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="r in h2hShown" :key="r.key">
                 <td>{{ r.name || $t('h2h.unknown') }}</td>
                 <td class="muted">{{ r.memberNumber || '—' }}</td>
+                <td class="num">{{ r.wins + r.losses }}</td>
                 <td class="num nowrap">{{ r.wins }}–{{ r.losses }}</td>
                 <td class="num">{{ formatPercent(r.wins / (r.wins + r.losses)) }}</td>
               </tr>

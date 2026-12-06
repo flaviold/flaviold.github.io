@@ -69,7 +69,8 @@
       "events.count": "{n} event(s)",
 
       "h2h.title": "Head-to-head",
-      "h2h.intro": "Your record against each opponent, most played first.",
+      "h2h.intro": "Your record against each opponent. Click a column header to sort.",
+      "h2h.matches": "Matches",
       "h2h.opponent": "Opponent",
       "h2h.memberNumber": "Member number",
       "h2h.record": "W–L",
@@ -143,7 +144,8 @@
       "events.count": "{n} evento(s)",
 
       "h2h.title": "Contra cada oponente",
-      "h2h.intro": "Seu retrospecto contra cada oponente, dos mais enfrentados para os menos.",
+      "h2h.intro": "Seu retrospecto contra cada oponente. Clique no cabeçalho de uma coluna para ordenar.",
+      "h2h.matches": "Partidas",
       "h2h.opponent": "Oponente",
       "h2h.memberNumber": "Número de membro",
       "h2h.record": "V–D",
