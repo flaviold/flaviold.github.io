@@ -14,6 +14,8 @@ window.OPTCGStats = window.OPTCGStats || {};
     REFETCH_WINDOW_MS: 3 * 24 * 60 * 60 * 1000,
 
     CACHE_KEY: "optcgStats:v1", // localStorage: fetched results, never the Session Token
+    PANELS_KEY: "optcgStats:panels", // localStorage: which cards the player opened or closed
+    WARNING_SEEN_KEY: "optcgStats:warningSeen", // localStorage: the warning starts collapsed after the first visit
   };
 
   // Analytics only: never pass the token or player data here.

@@ -18,17 +18,20 @@
       <p class="muted">{{ $t('app.intro') }}</p>
     </header>
 
-    <aside class="card warning" role="note">
-      <h2>{{ $t('warning.title') }}</h2>
+    <details class="card collapsible warning" :open="panels.warning" @toggle="onToggle('warning', $event)">
+      <summary><h2>{{ $t('warning.title') }}</h2></summary>
       <ul>
         <li>{{ $t('warning.unofficial') }}</li>
         <li>{{ $t('warning.token') }}</li>
         <li>{{ $t('warning.ban') }}</li>
       </ul>
-    </aside>
+    </details>
 
-    <section class="card">
-      <h2>{{ $t('token.title') }}</h2>
+    <details class="card collapsible" :open="panels.update" @toggle="onToggle('update', $event)">
+      <summary>
+        <h2>{{ $t('token.title') }}</h2>
+        <span v-if="!panels.update" class="peek">{{ updatedAtText ? $t('status.updatedAt', { when: updatedAtText }) : $t('status.neverUpdated') }}</span>
+      </summary>
       <p class="muted">{{ $t('token.intro') }}</p>
 
       <div v-if="busy" class="progress" role="status" aria-live="polite">
@@ -75,7 +78,7 @@
         <span class="muted small">{{ updatedAtText ? $t('status.updatedAt', { when: updatedAtText }) : $t('status.neverUpdated') }}</span>
         <button v-if="hasData && !busy" type="button" class="danger small-button" @click="clearData">{{ $t('status.clear') }}</button>
       </div>
-    </section>
+    </details>
 
     <template v-if="hasData">
       <section class="card">
@@ -104,8 +107,11 @@
         </p>
       </section>
 
-      <section class="card">
-        <h2>{{ $t('events.title') }}</h2>
+      <details class="card collapsible" :open="panels.events" @toggle="onToggle('events', $event)">
+        <summary>
+          <h2>{{ $t('events.title') }}</h2>
+          <span v-if="!panels.events" class="peek">{{ $t('events.count', { n: results.length }) }}</span>
+        </summary>
         <div class="table-wrap">
           <table>
             <thead>
@@ -133,10 +139,13 @@
             </tbody>
           </table>
         </div>
-      </section>
+      </details>
 
-      <section v-if="h2h.length" class="card">
-        <h2>{{ $t('h2h.title') }}</h2>
+      <details v-if="h2h.length" class="card collapsible" :open="panels.h2h" @toggle="onToggle('h2h', $event)">
+        <summary>
+          <h2>{{ $t('h2h.title') }}</h2>
+          <span v-if="!panels.h2h" class="peek">{{ $t('h2h.count', { n: h2h.length }) }}</span>
+        </summary>
         <p class="muted small">{{ $t('h2h.intro') }}</p>
         <div class="table-wrap">
           <table>
@@ -161,7 +170,7 @@
         <button v-if="h2h.length > 15" type="button" class="show-more" @click="showAllH2h = !showAllH2h">
           {{ showAllH2h ? $t('h2h.showLess') : $t('h2h.showAll', { n: h2h.length }) }}
         </button>
-      </section>
+      </details>
     </template>
 
     <footer class="site-footer">

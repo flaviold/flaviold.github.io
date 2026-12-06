@@ -18,10 +18,44 @@
     }
   }
 
+  function readStored(key) {
+    try {
+      return JSON.parse(localStorage.getItem(key));
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function writeStored(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch (e) {
+      // Not remembered; it still applies to this page.
+    }
+  }
+
+  // Which cards start open: the player's own choice when they made one, otherwise a default.
+  function initialPanels(hasData) {
+    const saved = readStored(cfg.PANELS_KEY) || {};
+    const defaults = {
+      warning: !readStored(cfg.WARNING_SEEN_KEY), // open only on the first visit
+      update: !hasData,
+      events: true,
+      h2h: true,
+    };
+    writeStored(cfg.WARNING_SEEN_KEY, true);
+    const panels = {};
+    for (const key of Object.keys(defaults)) panels[key] = typeof saved[key] === "boolean" ? saved[key] : defaults[key];
+    return panels;
+  }
+
+  const initialData = cache.load();
+
   createApp({
     data() {
       return {
-        data: cache.load(),
+        data: initialData,
+        panels: initialPanels(Object.keys(initialData.events).length > 0),
         tokenInput: "", // the Session Token lives only here, in memory, and is cleared after each update
         busy: false,
         stopRequested: false,
@@ -66,6 +100,18 @@
       },
       updatedAtText() {
         return this.data.updatedAt ? this.formatDate(this.data.updatedAt, true) : null;
+      },
+    },
+    watch: {
+      // The update card opens by itself when something happens there, without changing the saved choice.
+      busy(now) {
+        if (now) this.panels.update = true;
+      },
+      status(now) {
+        if (now) this.panels.update = true;
+      },
+      storageWarning(now) {
+        if (now) this.panels.update = true;
       },
     },
     mounted() {
@@ -117,6 +163,17 @@
           this.busy = false;
           this.progress = null;
         }
+      },
+
+      // <details> fires "toggle" for clicks and for changes made through :open. Only a click leaves the
+      // element out of step with panels, so only that is saved as the player's choice.
+      onToggle(key, event) {
+        const open = event.target.open;
+        if (open === this.panels[key]) return;
+        this.panels[key] = open;
+        const saved = readStored(cfg.PANELS_KEY) || {};
+        saved[key] = open;
+        writeStored(cfg.PANELS_KEY, saved);
       },
 
       stop() {

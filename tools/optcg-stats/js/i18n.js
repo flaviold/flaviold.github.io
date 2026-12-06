@@ -66,6 +66,7 @@
       "events.leader": "Leader",
       "events.byes": "{n} bye(s)",
       "events.unnamed": "Event #{id}",
+      "events.count": "{n} event(s)",
 
       "h2h.title": "Head-to-head",
       "h2h.intro": "Your record against each opponent, most played first.",
@@ -76,6 +77,7 @@
       "h2h.unknown": "Unknown",
       "h2h.showAll": "Show all {n}",
       "h2h.showLess": "Show fewer",
+      "h2h.count": "{n} opponent(s)",
     },
     pt: {
       "lang.label": "Idioma",
@@ -138,6 +140,7 @@
       "events.leader": "Leader",
       "events.byes": "{n} bye(s)",
       "events.unnamed": "Evento #{id}",
+      "events.count": "{n} evento(s)",
 
       "h2h.title": "Contra cada oponente",
       "h2h.intro": "Seu retrospecto contra cada oponente, dos mais enfrentados para os menos.",
@@ -148,6 +151,7 @@
       "h2h.unknown": "Desconhecido",
       "h2h.showAll": "Mostrar todos os {n}",
       "h2h.showLess": "Mostrar menos",
+      "h2h.count": "{n} oponente(s)",
     },
   };
 
